@@ -72,5 +72,7 @@ Presage signal.
 
 ## Licence
 
-MIT. Demo video footage: Mixkit free licence (see the DEV submission
-post for the exact clip credit).
+MIT. The demo recording was measured from a Pexels stock clip
+("Woman looking at camera", https://www.pexels.com/video/woman-looking-at-camera-8462022/,
+Pexels License) played through the SDK's custom-input API. Download it
+to `assets/demo-face.mp4` to reproduce the recording.
