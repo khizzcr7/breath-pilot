@@ -43,6 +43,12 @@ let manual = false;
 let manualInhale = false;
 let eventSource = null;
 
+// Demo autopilot (?demo=1): flies the plane with a synthetic slow-
+// breathing pattern so the game can be screenshotted and previewed
+// without a camera. Clearly labelled in the UI; never a Presage signal.
+const autopilot = new URLSearchParams(location.search).has("demo");
+let autopilotStart = 0;
+
 // ---- plane & world state ----
 const plane = { x: 180, y: H / 2, vy: 0, tilt: 0 };
 let gates = [];
@@ -77,6 +83,25 @@ function resetWorld() {
 }
 
 function updateLiftFromBreathing() {
+  if (autopilot) {
+    // Synthetic 6 breaths/min pattern: 5s inhale, 5s exhale.
+    const t = (performance.now() - autopilotStart) / 1000;
+    const phase = Math.sin((t / 10) * Math.PI * 2);
+    signals.chestTrace = phase;
+    signals.breathingRate = 6.0;
+    signals.pulseRate = 68;
+    signals.hrvRmssd = 55;
+    signals.confidence = null;
+    signals.status = "demo autopilot";
+    signals.hint = "Synthetic breathing pattern for preview only — not a Presage signal. Run the server with a SmartSpectra key for live measurement.";
+    signals.mode = "demo";
+    chestHistory.push(phase);
+    if (chestHistory.length > 240) chestHistory.shift();
+    chestMin = Math.min(chestMin, phase);
+    chestMax = Math.max(chestMax, phase);
+    liftTarget = liftFromChest(phase, chestMin, chestMax);
+    return;
+  }
   if (manual) {
     liftTarget = manualInhale ? 1 : -0.55;
     return;
@@ -98,12 +123,12 @@ function updateLiftFromBreathing() {
 function windSpeed() {
   const reduce = $("motion-toggle").checked;
   const base = reduce ? 1.1 : 2.0;
-  if (manual) return base;
+  if (manual && !autopilot) return base;
   return base * windFromPulse(signals.pulseRate);
 }
 
 function turbulence() {
-  if (manual) return 0;
+  if (manual && !autopilot) return 0;
   return turbulenceFromHrv(signals.hrvRmssd);
 }
 
@@ -133,8 +158,8 @@ function step(now) {
   plane.tilt = Math.max(-0.5, Math.min(0.5, plane.vy / 320));
 
   // Calm streak: slow breathing in the calm zone.
-  if (!manual && inCalmZone(signals.breathingRate)) calmSeconds += dt;
-  else if (!manual) calmSeconds = Math.max(0, calmSeconds - dt * 2);
+  if ((!manual || autopilot) && inCalmZone(signals.breathingRate)) calmSeconds += dt;
+  else if (!manual || autopilot) calmSeconds = Math.max(0, calmSeconds - dt * 2);
 
   // Gates.
   if (distance - lastGateAt > 340) {
@@ -232,7 +257,7 @@ function draw() {
 
   // Calm zone indicator.
   const br = signals.breathingRate;
-  if (!manual && br) {
+  if ((!manual || autopilot) && br) {
     const calm = inCalmZone(br);
     ctx.fillStyle = calm ? (hc ? "#005f57" : "#0f766e") : hc ? "#000" : "#5b6b72";
     ctx.font = "bold 15px Georgia, serif";
@@ -245,9 +270,9 @@ function fmt(v, digits = 0) {
 }
 
 function updateHud() {
-  $("hud-pulse").textContent = manual ? "—" : fmt(signals.pulseRate);
-  $("hud-breathing").textContent = manual ? "—" : fmt(signals.breathingRate, 1);
-  $("hud-hrv").textContent = manual ? "—" : fmt(signals.hrvRmssd);
+  $("hud-pulse").textContent = (manual && !autopilot) ? "—" : fmt(signals.pulseRate);
+  $("hud-breathing").textContent = (manual && !autopilot) ? "—" : fmt(signals.breathingRate, 1);
+  $("hud-hrv").textContent = (manual && !autopilot) ? "—" : fmt(signals.hrvRmssd);
   $("hud-score").textContent = String(score);
   $("hud-calm").textContent = `${Math.floor(calmSeconds)}s`;
   const parts = [];
@@ -264,11 +289,17 @@ async function startSession(useManual) {
   manual = useManual;
   $("consent").hidden = true;
   $("game-wrap").hidden = false;
-  $("manual-note").hidden = !manual;
+  $("manual-note").hidden = !manual || autopilot;
+  if (autopilot) {
+    $("manual-note").hidden = false;
+    $("manual-note").textContent =
+      "Demo autopilot: a synthetic slow-breathing pattern is flying the plane so you can preview the game. This is not a Presage signal — live mode measures your real breathing with SmartSpectra.";
+  }
   resetWorld();
   running = true;
+  autopilotStart = performance.now();
   lastFrame = performance.now();
-  if (!manual) {
+  if (!manual && !autopilot) {
     await fetch("/start", { method: "POST" }).catch(() => {});
     eventSource = new EventSource("/events");
     eventSource.onmessage = (ev) => {
@@ -307,6 +338,10 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("keyup", (e) => {
   if (e.code === "Space") manualInhale = false;
 });
+
+if (autopilot) {
+  startSession(true);
+}
 
 // Show which input mode the server is running, on the consent screen.
 fetch("/health")
