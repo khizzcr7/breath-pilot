@@ -1,0 +1,43 @@
+
+/**
+ * Pure signal-to-game mapping functions, shared by the game and tests.
+ * Kept free of DOM access so they can be unit-tested with node --test.
+ */
+
+export function clamp(v, lo, hi) {
+  return Math.min(hi, Math.max(lo, v));
+}
+
+/** Normalise a breathing-waveform value to lift in [-1, 1] (inhale = +1). */
+export function liftFromChest(value, min, max) {
+  const range = max - min;
+  if (value === null || value === undefined || range < 1e-6) return 0;
+  return (clamp((value - min) / range, 0, 1) - 0.5) * 2;
+}
+
+/** Wind speed multiplier from pulse rate: 45bpm -> 0.75x, 110bpm -> 1.45x. */
+export function windFromPulse(pulseRate) {
+  if (!pulseRate) return 1;
+  const p = clamp(pulseRate, 45, 110);
+  return 0.75 + ((p - 45) / 65) * 0.7;
+}
+
+/** Turbulence amplitude from HRV RMSSD: low HRV shakes the plane. */
+export function turbulenceFromHrv(hrvRmssd) {
+  if (!hrvRmssd) return 0;
+  const h = clamp(hrvRmssd, 10, 90);
+  return (1 - (h - 10) / 80) * 1.6;
+}
+
+/** Calm zone: slow breathing between 4.5 and 8.5 breaths/min. */
+export function inCalmZone(breathingRate) {
+  return Boolean(breathingRate) && breathingRate >= 4.5 && breathingRate <= 8.5;
+}
+
+/** Score multiplier from calm-streak length in seconds. */
+export function calmMultiplier(calmSeconds) {
+  if (calmSeconds >= 20) return 3;
+  if (calmSeconds >= 10) return 2;
+  return 1;
+}
+
