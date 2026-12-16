@@ -231,7 +231,9 @@ function draw() {
     ctx.stroke();
     ctx.fillStyle = hc ? "#000" : "#5b6b72";
     ctx.font = "12px Georgia, serif";
-    ctx.fillText("breathing waveform (SmartSpectra chest trace)", 12, H - 82);
+    ctx.textAlign = "right";
+    ctx.fillText("breathing waveform (SmartSpectra chest trace)", W - 12, H - 82);
+    ctx.textAlign = "left";
   }
 
   // Paper plane.
