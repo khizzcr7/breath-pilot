@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Breath Pilot — fly a paper plane with your breathing</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>Breath Pilot</h1>
+    <p class="tagline">Fly a paper plane through the gates using only your breathing. No hands, no keyboard, no wearable — your camera is the controller.</p>
+  </header>
+
+  <main>
+    <section id="consent" aria-labelledby="consent-title">
+      <h2 id="consent-title">Before you fly: camera consent</h2>
+      <p>Breath Pilot measures your pulse, breathing and heart-rate variability with the Presage SmartSpectra SDK, on this device, to steer the plane. Nothing is recorded or stored: video frames are processed in memory and discarded, no video or vitals leave this machine, and SDK telemetry is disabled. Stopping the session ends camera access immediately.</p>
+      <p>These are general-wellness game inputs, not medical measurements. Breath Pilot makes no diagnosis or treatment claims.</p>
+      <label class="consent-check">
+        <input type="checkbox" id="consent-box" />
+        I understand and I agree to camera-based measurement for this session.
+      </label>
+      <div class="consent-actions">
+        <button id="start-btn" disabled>Start flying</button>
+        <button id="manual-btn" type="button">Try manual test controls instead</button>
+      </div>
+      <p class="fineprint" id="mode-note"></p>
+    </section>
+
+    <section id="game-wrap" hidden>
+      <div class="hud" role="status" aria-live="polite">
+        <div class="hud-item"><span class="hud-label">Pulse</span><span class="hud-value" id="hud-pulse">—</span><span class="hud-unit">bpm</span></div>
+        <div class="hud-item"><span class="hud-label">Breathing</span><span class="hud-value" id="hud-breathing">—</span><span class="hud-unit">/min</span></div>
+        <div class="hud-item"><span class="hud-label">HRV (RMSSD)</span><span class="hud-value" id="hud-hrv">—</span><span class="hud-unit">ms</span></div>
+        <div class="hud-item"><span class="hud-label">Score</span><span class="hud-value" id="hud-score">0</span></div>
+        <div class="hud-item"><span class="hud-label">Calm streak</span><span class="hud-value" id="hud-calm">0s</span></div>
+      </div>
+      <canvas id="game" width="960" height="540" aria-label="Breath Pilot game canvas. Your breathing raises and lowers the paper plane; fly through the gates."></canvas>
+      <p id="sdk-status" class="sdk-status"></p>
+      <div class="controls">
+        <button id="stop-btn" type="button">Stop session</button>
+        <label><input type="checkbox" id="contrast-toggle" /> High contrast</label>
+        <label><input type="checkbox" id="motion-toggle" /> Reduce motion</label>
+        <span class="manual-note" id="manual-note" hidden>Manual test control active: hold <kbd>Space</kbd> to inhale (rise), release to exhale (sink). This is a test control, not a Presage signal.</span>
+      </div>
+      <details class="how">
+        <summary>How your signals steer the plane</summary>
+        <ul>
+          <li><strong>Breathing waveform</strong> (chest trace): inhaling lifts the plane, exhaling lets it glide down. Slow, steady breaths keep it level.</li>
+          <li><strong>Breathing rate</strong>: keep it in the calm zone (5–8 breaths/min) to build a calm streak and multiply gate points.</li>
+          <li><strong>Pulse rate</strong>: sets the wind — a faster pulse means a faster flight.</li>
+          <li><strong>HRV (RMSSD)</strong>: higher variability steadies the plane; low HRV adds turbulence.</li>
+        </ul>
+      </details>
+    </section>
+  </main>
+
+  <footer>
+    <p>Built with the Presage SmartSpectra SDK for the DEV Presage SmartSpectra SDK Challenge: Round Two. Wellness game only — not a medical device.</p>
+  </footer>
+
+  <script type="module" src="game.js"></script>
+</body>
+</html>

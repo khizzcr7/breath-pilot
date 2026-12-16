@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+/**
+ * Record a SmartSpectra metrics session from a video file.
+ *
+ * Runs the SDK in custom-input mode over the file (ffmpeg-decoded RGB
+ * frames, the same measurement path as live camera input) and saves a
+ * timestamped metrics timeline to recordings/demo-session.json. The
+ * server's replay mode plays this file back so judges without an API
+ * key or camera can watch the game respond to real measured signals.
+ *
+ * Usage:
+ *   SMARTSPECTRA_API_KEY=... node tools/record.mjs --video assets/demo-face.mp4
+ */
+
+import { spawn } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const args = process.argv.slice(2);
+const vi = args.indexOf('--video');
+const VIDEO = vi >= 0 ? args[vi + 1] : join(ROOT, 'assets', 'demo-face.mp4');
+const OUT = join(ROOT, 'recordings', 'demo-session.json');
+
+const apiKey = process.env.SMARTSPECTRA_API_KEY;
+if (!apiKey) {
+  console.error('SMARTSPECTRA_API_KEY is not set. Get a free key at physiology.presagetech.com.');
+  process.exit(1);
+}
+
+const {
+  SmartSpectraSDK,
+  FrameTransform,
+  PixelFormat,
+  breathingMetrics,
+  cardioMetrics,
+  faceMetrics,
+  decodeMetrics,
+} = await import('@smartspectra/node-sdk');
+
+const sdk = new SmartSpectraSDK({
+  apiKey,
+  requestedMetrics: [...breathingMetrics, ...cardioMetrics, ...faceMetrics],
+  enableTelemetry: false,
+});
+
+const startedAt = Date.now();
+const samples = [];
+const current = {
+  pulseRate: null,
+  breathingRate: null,
+  chestTrace: null,
+  abdomenTrace: null,
+  pressureTrace: null,
+  hrvRmssd: null,
+  confidence: null,
+  blinking: null,
+  talking: null,
+};
+
+sdk.on('metrics', (buf) => {
+  const metrics = decodeMetrics(buf);
+  if (Buffer.isBuffer(metrics)) return;
+  const last = (arr) => (Array.isArray(arr) && arr.length ? arr[arr.length - 1] : null);
+  const pulse = last(metrics.cardio?.pulseRate);
+  const breathing = last(metrics.breathing?.rate);
+  const chest = last(metrics.breathing?.upperTrace);
+  const abdomen = last(metrics.breathing?.lowerTrace);
+  const pressure = last(metrics.cardio?.arterialPressureTrace);
+  const hrv = last(metrics.cardio?.hrv);
+  const blink = last(metrics.face?.blinking);
+  const talk = last(metrics.face?.talking);
+  if (pulse) current.pulseRate = pulse.value;
+  if (breathing) current.breathingRate = breathing.value;
+  if (chest) current.chestTrace = chest.value;
+  if (abdomen) current.abdomenTrace = abdomen.value;
+  if (pressure) current.pressureTrace = pressure.value;
+  if (hrv) current.hrvRmssd = hrv.rmssd;
+  if (blink) current.blinking = blink.detected;
+  if (talk) current.talking = talk.detected;
+  const confidences = [pulse, breathing, chest].filter(Boolean).map((s) => s.confidence);
+  if (confidences.length) current.confidence = Math.min(...confidences);
+  samples.push({
+    t: Math.round(((Date.now() - startedAt) / 1000) * 100) / 100,
+    metrics: { ...current },
+  });
+});
+sdk.on('validationStatus', (code, ts, hint) => console.log('validation:', code, hint));
+sdk.on('error', (code, message) => console.error('SDK error', code, message));
+
+sdk.useCustomInput(FrameTransform.kNone);
+sdk.start();
+
+const WIDTH = 1280;
+const HEIGHT = 720;
+const FPS = 30;
+const frameBytes = WIDTH * HEIGHT * 3;
+const ff = spawn('ffmpeg', [
+  '-re',
+  '-i', VIDEO,
+  '-vf', `fps=${FPS},scale=${WIDTH}:${HEIGHT}`,
+  '-f', 'rawvideo',
+  '-pix_fmt', 'rgb24',
+  '-',
+]);
+let buffer = Buffer.alloc(0);
+let frameIndex = 0;
+ff.stdout.on('data', (chunk) => {
+  buffer = Buffer.concat([buffer, chunk]);
+  while (buffer.length >= frameBytes) {
+    const frame = buffer.subarray(0, frameBytes);
+    buffer = buffer.subarray(frameBytes);
+    sdk.sendFrame(frame, WIDTH, HEIGHT, WIDTH * 3, PixelFormat.kRGB, Math.round((frameIndex / FPS) * 1_000_000));
+    frameIndex += 1;
+  }
+});
+ff.stderr.on('data', () => {});
+
+await new Promise((resolve) => ff.on('close', resolve));
+// Give the SDK a moment to flush final metrics.
+await new Promise((r) => setTimeout(r, 3000));
+await sdk.stopAsync();
+await sdk.destroy();
+
+await mkdir(join(ROOT, 'recordings'), { recursive: true });
+await writeFile(
+  OUT,
+  JSON.stringify(
+    {
+      source: `SmartSpectra SDK file-playback measurement of ${basename(VIDEO)} (custom-input mode)`,
+      recordedAt: new Date().toISOString(),
+      sdk: '@smartspectra/node-sdk',
+      samples,
+    },
+    null,
+    2,
+  ),
+);
+const withPulse = samples.filter((s) => s.metrics.pulseRate !== null).length;
+const withBreathing = samples.filter((s) => s.metrics.breathingRate !== null).length;
+console.log(`Saved ${OUT}: ${samples.length} samples (${withPulse} with pulse, ${withBreathing} with breathing rate).`);
