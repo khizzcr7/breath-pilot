@@ -140,6 +140,10 @@ ff.stdout.on('data', (chunk) => {
   }
 });
 ff.stderr.on('data', () => {});
+ff.on('error', (err) => {
+  console.error(`ffmpeg failed to start (${err.message}). Install ffmpeg and retry.`);
+  process.exit(1);
+});
 
 await new Promise((resolve) => ff.on('close', resolve));
 // Give the SDK a moment to flush final metrics.
