@@ -1,5 +1,6 @@
 import {
-  liftFromChest,
+  liftFromBaseline,
+  confidencePercent,
   windFromPulse,
   turbulenceFromHrv,
   inCalmZone,
@@ -66,14 +67,33 @@ let distance = 0;
 let lastGateAt = 0;
 let crashed = false;
 let flightStart = 0;
-let upperHistory = [];
-let lowerHistory = [];
-let upperMin = Infinity;
-let upperMax = -Infinity;
-let lowerMin = Infinity;
-let lowerMax = -Infinity;
+// Rolling baseline + swing size per breathing trace. The raw traces
+// drift, so lift is measured against the baseline rather than fixed
+// min/max (see liftFromBaseline). This state belongs to the
+// measurement session, so it survives flight restarts.
+const traceState = {
+  upper: { baseline: null, amplitude: 0, history: [] },
+  lower: { baseline: null, amplitude: 0, history: [] },
+};
+let signalActive = false; // true once a real breathing sample has arrived
+let liftReady = false; // true once the trace swing is large enough to steer by
 let liftTarget = 0; // -1 sink .. +1 rise, from breathing waveform
+let liftSmoothed = 0;
 let lastFrame = performance.now();
+
+function updateTraceState(state, value, alpha) {
+  if (value === null || value === undefined) return;
+  if (state.baseline === null) {
+    state.baseline = value;
+    state.amplitude = 0;
+  } else {
+    state.baseline += (value - state.baseline) * alpha;
+    state.amplitude += (Math.abs(value - state.baseline) - state.amplitude) * alpha * 1.25;
+  }
+  state.history.push(value);
+  if (state.history.length > 240) state.history.shift();
+  signalActive = true;
+}
 
 function resetWorld() {
   gates = [];
@@ -91,12 +111,9 @@ function resetWorld() {
   flightStart = performance.now();
   plane.y = H / 2;
   plane.vy = 0;
-  upperHistory = [];
-  lowerHistory = [];
-  upperMin = Infinity;
-  upperMax = -Infinity;
-  lowerMin = Infinity;
-  lowerMax = -Infinity;
+  liftSmoothed = 0;
+  // Trace baselines persist: the measurement session keeps running
+  // across flight restarts, so control is instant after Fly again.
   $("crash-panel").hidden = true;
 }
 
@@ -114,11 +131,6 @@ function crash(reason) {
   updateHud();
 }
 
-function pushTrace(history, v) {
-  history.push(v);
-  if (history.length > 240) history.shift();
-}
-
 function updateLiftFromBreathing() {
   if (autopilot) {
     // Synthetic 6 breaths/min pattern: 5s inhale, 5s exhale.
@@ -132,51 +144,36 @@ function updateLiftFromBreathing() {
     signals.status = "demo autopilot";
     signals.hint = "Synthetic breathing pattern for preview only — not a Presage signal. Run the server with a SmartSpectra key for live measurement.";
     signals.mode = "demo";
-    pushTrace(upperHistory, phase);
-    upperMin = Math.min(upperMin, phase);
-    upperMax = Math.max(upperMax, phase);
-    liftTarget = liftFromChest(phase, upperMin, upperMax);
+    updateTraceState(traceState.upper, phase, 0.007);
+    liftTarget = liftFromBaseline(phase, traceState.upper.baseline, traceState.upper.amplitude);
     return;
   }
   if (manual) {
-    liftTarget = manualInhale ? 1 : -0.55;
+    liftReady = true;
+    liftTarget = manualInhale ? 1 : -1;
     return;
   }
   // The SDK reports two breathing waveforms (upper/chest and
-  // lower/abdomen). Lift follows whichever trace the SDK is tracking
-  // more strongly, so the control works with different camera framings.
-  const upper = signals.chestTrace;
-  const lower = signals.abdomenTrace;
-  if (upper !== null && upper !== undefined) {
-    pushTrace(upperHistory, upper);
-    upperMin = Math.min(upperMin, upper);
-    upperMax = Math.max(upperMax, upper);
-  }
-  if (lower !== null && lower !== undefined) {
-    pushTrace(lowerHistory, lower);
-    lowerMin = Math.min(lowerMin, lower);
-    lowerMax = Math.max(lowerMax, lower);
-  }
-  const upperRange = upperMax > upperMin ? upperMax - upperMin : 0;
-  const lowerRange = lowerMax > lowerMin ? lowerMax - lowerMin : 0;
-  if (strongerTrace(upperRange, lowerRange) === "lower" && lower !== null && lower !== undefined) {
-    liftTarget = liftFromChest(lower, lowerMin, lowerMax);
-  } else if (upper !== null && upper !== undefined) {
-    // The waveform rises as the chest expands (inhale), so a high
-    // normalised value lifts the plane.
-    liftTarget = liftFromChest(upper, upperMin, upperMax);
-  } else {
-    liftTarget = 0;
-  }
+  // lower/abdomen). Lift follows whichever trace is swinging more
+  // strongly, so the control works with different camera framings.
+  // Trace state is updated per SDK sample in the SSE handler; here
+  // we only read the latest values. The waveform rises as the chest
+  // expands (inhale), so a value above its baseline lifts the plane.
+  const useLower = strongerTrace(traceState.upper.amplitude, traceState.lower.amplitude) === "lower";
+  const state = useLower ? traceState.lower : traceState.upper;
+  const value = useLower ? signals.abdomenTrace : signals.chestTrace;
+  liftReady = state.amplitude > 0.5;
+  liftTarget = liftFromBaseline(value, state.baseline, state.amplitude);
 }
 
 function activeTrace() {
-  const upperRange = upperMax > upperMin ? upperMax - upperMin : 0;
-  const lowerRange = lowerMax > lowerMin ? lowerMax - lowerMin : 0;
-  if (strongerTrace(upperRange, lowerRange) === "lower" && lowerHistory.length > 2) {
-    return { history: lowerHistory, min: lowerMin, max: lowerMax };
-  }
-  return { history: upperHistory, min: upperMin, max: upperMax };
+  const useLower = strongerTrace(traceState.upper.amplitude, traceState.lower.amplitude) === "lower"
+    && traceState.lower.history.length > 2;
+  const state = useLower ? traceState.lower : traceState.upper;
+  const history = state.history;
+  const min = history.length ? Math.min(...history) : 0;
+  const max = history.length ? Math.max(...history) : 1;
+  return { history, min, max };
 }
 
 function windSpeed() {
@@ -196,8 +193,8 @@ function calmMultiplier() {
 }
 
 function spawnGate() {
-  const gapY = 120 + Math.random() * (H - 240);
-  gates.push({ x: W + 40, gapY, gapH: 150, scored: false });
+  const gapY = 190 + Math.random() * (H - 380);
+  gates.push({ x: W + 40, gapY, gapH: 220, scored: false });
 }
 
 function step(now) {
@@ -206,18 +203,23 @@ function step(now) {
   lastFrame = now;
 
   updateLiftFromBreathing();
+  liftSmoothed += (liftTarget - liftSmoothed) * Math.min(1, dt * 4);
   const speed = windSpeed();
   distance += speed * dt * 60;
 
-  // Plane physics: lift from breathing, gravity baseline, HRV turbulence.
-  const targetVy = -liftTarget * 150 + 26; // px/s; negative = up
+  // Plane physics: lift from breathing plus a gentle glide-stability
+  // pull toward mid-height (a paper plane levels itself; sustained
+  // full inhale/exhale still reaches the ceiling/ground and crashes).
+  // Until the breathing trace is swinging enough to steer by, the
+  // plane hovers, so the flight never ends while the SDK locks on.
+  const targetVy = liftReady ? -liftSmoothed * 88 + (H / 2 - plane.y) * 0.3 : 0; // px/s; negative = up
   plane.vy += (targetVy - plane.vy) * Math.min(1, dt * 3.2);
   plane.y += plane.vy * dt + (Math.random() - 0.5) * turbulence();
   plane.tilt = Math.max(-0.5, Math.min(0.5, plane.vy / 320));
 
   // Crashes: hitting a gate post, the ceiling, or the ground ends the
   // flight. A two-second grace period lets the signals settle first.
-  const settled = now - flightStart > 2000;
+  const settled = liftReady && now - flightStart > 2000;
   if (settled && hitsBounds(plane.y, PLANE_RADIUS, H)) {
     plane.y = Math.max(PLANE_RADIUS, Math.min(H - PLANE_RADIUS, plane.y));
     crash(plane.y <= PLANE_RADIUS ? "You flew into the ceiling." : "You glided into the ground.");
@@ -228,8 +230,8 @@ function step(now) {
   if ((!manual || autopilot) && inCalmZone(signals.breathingRate)) calmSeconds += dt;
   else if (!manual || autopilot) calmSeconds = Math.max(0, calmSeconds - dt * 2);
 
-  // Gates.
-  if (distance - lastGateAt > 340) {
+  // Gates (only once the breathing signal can steer the plane).
+  if (liftReady && distance - lastGateAt > 380) {
     spawnGate();
     lastGateAt = distance;
   }
@@ -353,14 +355,17 @@ function updateHud() {
   if (signals.mode) parts.push(`Input: ${signals.mode}`);
   if (signals.status) parts.push(`SDK: ${signals.status}`);
   if (signals.hint) parts.push(signals.hint);
-  if (signals.confidence !== null && signals.confidence !== undefined)
-    parts.push(`Signal confidence: ${Math.round(signals.confidence * 100)}%`);
+  const confPct = confidencePercent(signals.confidence);
+  if (confPct !== null) parts.push(`Signal confidence: ${confPct}%`);
   $("sdk-status").textContent = parts.join(" · ");
 }
 
 // ---- session control ----
 async function startSession(useManual) {
   manual = useManual;
+  // Manual and autopilot flights are playable immediately; live mode
+  // waits for the first real breathing sample before crashes count.
+  signalActive = manual || autopilot;
   $("consent").hidden = true;
   $("game-wrap").hidden = false;
   $("manual-note").hidden = !manual || autopilot;
@@ -378,7 +383,13 @@ async function startSession(useManual) {
     eventSource = new EventSource("/events");
     eventSource.onmessage = (ev) => {
       try {
-        Object.assign(signals, JSON.parse(ev.data));
+        const msg = JSON.parse(ev.data);
+        Object.assign(signals, msg);
+        // Per-sample trace conditioning (~22 samples/s: alpha 0.02
+        // gives a ~2.3s baseline time constant, fast enough to
+        // remove the traces' slow drift while keeping each breath).
+        updateTraceState(traceState.upper, msg.chestTrace, 0.02);
+        updateTraceState(traceState.lower, msg.abdomenTrace, 0.02);
       } catch {}
     };
     const video = $("source-video");

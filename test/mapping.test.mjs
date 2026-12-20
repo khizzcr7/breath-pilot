@@ -50,6 +50,24 @@ test('bounds collision: ceiling and ground crash, mid-air is safe', () => {
   assert.equal(m.hitsBounds(11, 10, 540), false);
 });
 
+test('liftFromBaseline centres on the baseline and scales by swing size', () => {
+  assert.equal(m.liftFromBaseline(null, 0, 1), 0);
+  assert.equal(m.liftFromBaseline(5, 5, 2), 0); // at baseline: level flight
+  assert.ok(m.liftFromBaseline(7, 5, 2) > 0); // above baseline: inhale, climb
+  assert.ok(m.liftFromBaseline(3, 5, 2) < 0); // below baseline: exhale, sink
+  assert.equal(m.liftFromBaseline(50, 5, 2), 1); // clamps
+  assert.equal(m.liftFromBaseline(-50, 5, 2), -1);
+  // Drifted trace (baseline far from zero) still centres correctly.
+  assert.equal(m.liftFromBaseline(-2.5, -2.5, 8), 0);
+});
+
+test('confidencePercent handles both 0-1 and 0-100 SDK scales', () => {
+  assert.equal(m.confidencePercent(null), null);
+  assert.equal(m.confidencePercent(0.84), 84);
+  assert.equal(m.confidencePercent(84.23), 84);
+  assert.equal(m.confidencePercent(0), 0);
+});
+
 test('strongerTrace picks the trace with the larger observed range', () => {
   assert.equal(m.strongerTrace(5, 2), 'upper');
   assert.equal(m.strongerTrace(2, 5), 'lower');
