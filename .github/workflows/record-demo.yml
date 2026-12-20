@@ -12,6 +12,10 @@ on:
         description: "Direct MP4 URL for the demo clip (blank = release asset)"
         required: false
         default: ""
+      crop:
+        description: "Optional ffmpeg crop w:h:x:y to frame head and chest (blank = no crop)"
+        required: false
+        default: ""
 
 jobs:
   record:
@@ -45,6 +49,7 @@ jobs:
       - name: Record SmartSpectra session from clip
         env:
           SMARTSPECTRA_API_KEY: ${{ secrets.SMARTSPECTRA_API_KEY }}
+          BP_CROP: ${{ inputs.crop }}
         run: |
           npm run record
           node -e "const d=require('./recordings/demo-session.json'); console.log(JSON.stringify(d.stats,null,2)); if(!d.samples.length){console.error('No samples recorded');process.exit(1)}"
@@ -65,6 +70,7 @@ jobs:
       - name: Start Breath Pilot server (file mode, live SDK)
         env:
           SMARTSPECTRA_API_KEY: ${{ secrets.SMARTSPECTRA_API_KEY }}
+          BP_CROP: ${{ inputs.crop }}
         run: |
           nohup node server.mjs --mode file > server.log 2>&1 &
           for i in $(seq 1 30); do
