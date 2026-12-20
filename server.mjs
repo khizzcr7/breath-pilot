@@ -152,11 +152,14 @@ function feedVideoFile(sdk, PixelFormat) {
   const HEIGHT = 720;
   const FPS = 30;
   const frameBytes = WIDTH * HEIGHT * 3;
+  // Optional crop (BP_CROP="w:h:x:y") to frame head+chest for the SDK
+  // when the source clip is a wide shot.
+  const crop = process.env.BP_CROP ? `crop=${process.env.BP_CROP},` : '';
   const ff = spawn('ffmpeg', [
     '-re',
     '-stream_loop', '-1',
     '-i', VIDEO_FILE,
-    '-vf', `fps=${FPS},scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,pad=${WIDTH}:${HEIGHT}:(ow-iw)/2:(oh-ih)/2`,
+    '-vf', `${crop}fps=${FPS},scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,pad=${WIDTH}:${HEIGHT}:(ow-iw)/2:(oh-ih)/2`,
     '-f', 'rawvideo',
     '-pix_fmt', 'rgb24',
     '-',
