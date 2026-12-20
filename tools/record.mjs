@@ -89,8 +89,26 @@ sdk.on('metrics', (buf) => {
 sdk.on('validationStatus', (code, ts, hint) => console.log('validation:', code, hint));
 sdk.on('error', (code, message) => console.error('SDK error', code, message));
 
+let sdkReady = false;
+sdk.on('processingStatus', (status) => {
+  console.log('processingStatus:', String(status));
+  sdkReady = true;
+});
+
 sdk.useCustomInput(FrameTransform.kNone);
 sdk.start();
+// Give auth + model loading a moment before frames start flowing;
+// sendFrame before the session is ready throws, so feeding waits for
+// the first processing status (with a timeout fallback).
+await new Promise((resolve) => {
+  const t0 = Date.now();
+  const iv = setInterval(() => {
+    if (sdkReady || Date.now() - t0 > 15000) {
+      clearInterval(iv);
+      resolve();
+    }
+  }, 200);
+});
 
 const WIDTH = 1280;
 const HEIGHT = 720;
@@ -106,12 +124,18 @@ const ff = spawn('ffmpeg', [
 ]);
 let buffer = Buffer.alloc(0);
 let frameIndex = 0;
+let droppedFrames = 0;
 ff.stdout.on('data', (chunk) => {
   buffer = Buffer.concat([buffer, chunk]);
   while (buffer.length >= frameBytes) {
     const frame = buffer.subarray(0, frameBytes);
     buffer = buffer.subarray(frameBytes);
-    sdk.sendFrame(frame, WIDTH, HEIGHT, WIDTH * 3, PixelFormat.kRGB, Math.round((frameIndex / FPS) * 1_000_000));
+    try {
+      sdk.sendFrame(frame, WIDTH, HEIGHT, WIDTH * 3, PixelFormat.kRGB, Math.round((frameIndex / FPS) * 1_000_000));
+    } catch (err) {
+      droppedFrames += 1;
+      if (droppedFrames === 1) console.error('sendFrame not ready yet, dropping frames:', err.message);
+    }
     frameIndex += 1;
   }
 });

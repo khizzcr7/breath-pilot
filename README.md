@@ -6,10 +6,11 @@ Challenge: Round Two.
 
 Inhale and the plane climbs. Exhale and it glides down. Fly through the
 gates, keep your breathing slow to build a calm streak and multiply
-your score, and feel the wind pick up with your pulse. There are no
-hands on the controls: the game is designed for players who cannot use
-a keyboard or mouse, and for anyone who wants a two-minute breathing
-reset that feels like play.
+your score, and feel the wind pick up with your pulse. Clip a gate
+post, the ceiling, or the ground and the flight ends — breathe, then
+fly again. There are no hands on the controls: the game is designed
+for players who cannot use a keyboard or mouse, and for anyone who
+wants a two-minute breathing reset that feels like play.
 
 ## How your signals steer the plane
 
