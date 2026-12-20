@@ -7,6 +7,11 @@ name: Record SmartSpectra demo session
 # TLS-inspecting proxy; a hosted runner has a normal network path.
 on:
   workflow_dispatch:
+    inputs:
+      clip_url:
+        description: "Direct MP4 URL for the demo clip (blank = release asset)"
+        required: false
+        default: ""
 
 jobs:
   record:
@@ -29,7 +34,13 @@ jobs:
       - name: Download demo clip (Pexels, release asset)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download record-assets-v1 -p demo-face.mp4 -D assets
+        run: |
+          if [ -n "${{ inputs.clip_url }}" ]; then
+            curl -L --fail -o assets/demo-face.mp4 "${{ inputs.clip_url }}"
+          else
+            gh release download record-assets-v1 -p demo-face.mp4 -D assets
+          fi
+          ffprobe -v error -show_entries stream=width,height,r_frame_rate,duration -of default=noprint_wrappers=1 assets/demo-face.mp4
 
       - name: Record SmartSpectra session from clip
         env:
