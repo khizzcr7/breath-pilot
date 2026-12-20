@@ -99,7 +99,7 @@ const frameBytes = WIDTH * HEIGHT * 3;
 const ff = spawn('ffmpeg', [
   '-re',
   '-i', VIDEO,
-  '-vf', `fps=${FPS},scale=${WIDTH}:${HEIGHT}`,
+  '-vf', `fps=${FPS},scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,pad=${WIDTH}:${HEIGHT}:(ow-iw)/2:(oh-ih)/2`,
   '-f', 'rawvideo',
   '-pix_fmt', 'rgb24',
   '-',
@@ -123,6 +123,27 @@ await new Promise((r) => setTimeout(r, 3000));
 await sdk.stopAsync();
 await sdk.destroy();
 
+function statsFor(key) {
+  const values = samples.map((s) => s.metrics[key]).filter((v) => v !== null && v !== undefined);
+  if (!values.length) return null;
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  return {
+    count: values.length,
+    min: Math.round(Math.min(...values) * 100) / 100,
+    max: Math.round(Math.max(...values) * 100) / 100,
+    mean: Math.round(mean * 100) / 100,
+  };
+}
+const stats = {
+  durationSeconds: samples.length ? samples[samples.length - 1].t : 0,
+  pulseRate: statsFor('pulseRate'),
+  breathingRate: statsFor('breathingRate'),
+  hrvRmssd: statsFor('hrvRmssd'),
+  chestTrace: statsFor('chestTrace'),
+  abdomenTrace: statsFor('abdomenTrace'),
+  confidence: statsFor('confidence'),
+};
+
 await mkdir(join(ROOT, 'recordings'), { recursive: true });
 await writeFile(
   OUT,
@@ -131,6 +152,7 @@ await writeFile(
       source: `SmartSpectra SDK file-playback measurement of ${basename(VIDEO)} (custom-input mode)`,
       recordedAt: new Date().toISOString(),
       sdk: '@smartspectra/node-sdk',
+      stats,
       samples,
     },
     null,
@@ -140,3 +162,4 @@ await writeFile(
 const withPulse = samples.filter((s) => s.metrics.pulseRate !== null).length;
 const withBreathing = samples.filter((s) => s.metrics.breathingRate !== null).length;
 console.log(`Saved ${OUT}: ${samples.length} samples (${withPulse} with pulse, ${withBreathing} with breathing rate).`);
+console.log('Stats:', JSON.stringify(stats, null, 2));

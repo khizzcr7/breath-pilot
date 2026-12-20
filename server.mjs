@@ -154,8 +154,9 @@ function feedVideoFile(sdk, PixelFormat) {
   const frameBytes = WIDTH * HEIGHT * 3;
   const ff = spawn('ffmpeg', [
     '-re',
+    '-stream_loop', '-1',
     '-i', VIDEO_FILE,
-    '-vf', `fps=${FPS},scale=${WIDTH}:${HEIGHT}`,
+    '-vf', `fps=${FPS},scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,pad=${WIDTH}:${HEIGHT}:(ow-iw)/2:(oh-ih)/2`,
     '-f', 'rawvideo',
     '-pix_fmt', 'rgb24',
     '-',
@@ -292,6 +293,39 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true, mode: MODE, status: state.status }));
+    return;
+  }
+  if (url.pathname === '/source-video' && MODE === 'file') {
+    // Serve the exact file the SDK is measuring, so the page can show
+    // the SDK's input next to the game during the demo recording.
+    try {
+      const { createReadStream } = await import('node:fs');
+      const { stat } = await import('node:fs/promises');
+      const size = (await stat(VIDEO_FILE)).size;
+      const range = req.headers.range;
+      const match = range && /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (match) {
+        const start = match[1] ? Number(match[1]) : 0;
+        const end = match[2] ? Number(match[2]) : size - 1;
+        res.writeHead(206, {
+          'Content-Type': 'video/mp4',
+          'Content-Range': `bytes ${start}-${end}/${size}`,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': end - start + 1,
+        });
+        createReadStream(VIDEO_FILE, { start, end }).pipe(res);
+      } else {
+        res.writeHead(200, {
+          'Content-Type': 'video/mp4',
+          'Accept-Ranges': 'bytes',
+          'Content-Length': size,
+        });
+        createReadStream(VIDEO_FILE).pipe(res);
+      }
+    } catch {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('not found');
+    }
     return;
   }
   const rel = url.pathname === '/' ? 'public/index.html' : `public${normalize(url.pathname)}`;

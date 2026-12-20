@@ -4,6 +4,10 @@ import {
   turbulenceFromHrv,
   inCalmZone,
   calmMultiplier as calmMultiplierFor,
+  gateOverlapsPlane,
+  collidesWithGate,
+  hitsBounds,
+  strongerTrace,
 } from "./mapping.mjs";
 
 /**
@@ -31,6 +35,7 @@ const signals = {
   pulseRate: null,
   breathingRate: null,
   chestTrace: null,
+  abdomenTrace: null,
   hrvRmssd: null,
   confidence: null,
   status: "",
@@ -51,15 +56,22 @@ let autopilotStart = 0;
 
 // ---- plane & world state ----
 const plane = { x: 180, y: H / 2, vy: 0, tilt: 0 };
+const PLANE_RADIUS = 10;
+const PLANE_HALF_WIDTH = 20;
 let gates = [];
 let clouds = [];
 let score = 0;
 let calmSeconds = 0;
 let distance = 0;
 let lastGateAt = 0;
-let chestHistory = [];
-let chestMin = Infinity;
-let chestMax = -Infinity;
+let crashed = false;
+let flightStart = 0;
+let upperHistory = [];
+let lowerHistory = [];
+let upperMin = Infinity;
+let upperMax = -Infinity;
+let lowerMin = Infinity;
+let lowerMax = -Infinity;
 let liftTarget = 0; // -1 sink .. +1 rise, from breathing waveform
 let lastFrame = performance.now();
 
@@ -75,11 +87,36 @@ function resetWorld() {
   calmSeconds = 0;
   distance = 0;
   lastGateAt = 0;
+  crashed = false;
+  flightStart = performance.now();
   plane.y = H / 2;
   plane.vy = 0;
-  chestHistory = [];
-  chestMin = Infinity;
-  chestMax = -Infinity;
+  upperHistory = [];
+  lowerHistory = [];
+  upperMin = Infinity;
+  upperMax = -Infinity;
+  lowerMin = Infinity;
+  lowerMax = -Infinity;
+  $("crash-panel").hidden = true;
+}
+
+function crash(reason) {
+  crashed = true;
+  plane.tilt = 0.9;
+  $("crash-detail").textContent =
+    `${reason} Final score: ${score}. ` +
+    (calmSeconds >= 10
+      ? `Your calm streak reached ${Math.floor(calmSeconds)} seconds — slow, steady breathing keeps the plane level.`
+      : "Slow, steady breathing keeps the plane level: inhale to climb, exhale to glide down.");
+  $("crash-panel").hidden = false;
+  $("again-btn").focus();
+  draw();
+  updateHud();
+}
+
+function pushTrace(history, v) {
+  history.push(v);
+  if (history.length > 240) history.shift();
 }
 
 function updateLiftFromBreathing() {
@@ -95,29 +132,51 @@ function updateLiftFromBreathing() {
     signals.status = "demo autopilot";
     signals.hint = "Synthetic breathing pattern for preview only — not a Presage signal. Run the server with a SmartSpectra key for live measurement.";
     signals.mode = "demo";
-    chestHistory.push(phase);
-    if (chestHistory.length > 240) chestHistory.shift();
-    chestMin = Math.min(chestMin, phase);
-    chestMax = Math.max(chestMax, phase);
-    liftTarget = liftFromChest(phase, chestMin, chestMax);
+    pushTrace(upperHistory, phase);
+    upperMin = Math.min(upperMin, phase);
+    upperMax = Math.max(upperMax, phase);
+    liftTarget = liftFromChest(phase, upperMin, upperMax);
     return;
   }
   if (manual) {
     liftTarget = manualInhale ? 1 : -0.55;
     return;
   }
-  const v = signals.chestTrace;
-  if (v === null || v === undefined) {
-    liftTarget = 0;
-    return;
+  // The SDK reports two breathing waveforms (upper/chest and
+  // lower/abdomen). Lift follows whichever trace the SDK is tracking
+  // more strongly, so the control works with different camera framings.
+  const upper = signals.chestTrace;
+  const lower = signals.abdomenTrace;
+  if (upper !== null && upper !== undefined) {
+    pushTrace(upperHistory, upper);
+    upperMin = Math.min(upperMin, upper);
+    upperMax = Math.max(upperMax, upper);
   }
-  chestHistory.push(v);
-  if (chestHistory.length > 240) chestHistory.shift();
-  chestMin = Math.min(chestMin, v);
-  chestMax = Math.max(chestMax, v);
-  // The waveform rises as the chest expands (inhale), so a high
-  // normalised value lifts the plane.
-  liftTarget = liftFromChest(v, chestMin, chestMax);
+  if (lower !== null && lower !== undefined) {
+    pushTrace(lowerHistory, lower);
+    lowerMin = Math.min(lowerMin, lower);
+    lowerMax = Math.max(lowerMax, lower);
+  }
+  const upperRange = upperMax > upperMin ? upperMax - upperMin : 0;
+  const lowerRange = lowerMax > lowerMin ? lowerMax - lowerMin : 0;
+  if (strongerTrace(upperRange, lowerRange) === "lower" && lower !== null && lower !== undefined) {
+    liftTarget = liftFromChest(lower, lowerMin, lowerMax);
+  } else if (upper !== null && upper !== undefined) {
+    // The waveform rises as the chest expands (inhale), so a high
+    // normalised value lifts the plane.
+    liftTarget = liftFromChest(upper, upperMin, upperMax);
+  } else {
+    liftTarget = 0;
+  }
+}
+
+function activeTrace() {
+  const upperRange = upperMax > upperMin ? upperMax - upperMin : 0;
+  const lowerRange = lowerMax > lowerMin ? lowerMax - lowerMin : 0;
+  if (strongerTrace(upperRange, lowerRange) === "lower" && lowerHistory.length > 2) {
+    return { history: lowerHistory, min: lowerMin, max: lowerMax };
+  }
+  return { history: upperHistory, min: upperMin, max: upperMax };
 }
 
 function windSpeed() {
@@ -142,7 +201,7 @@ function spawnGate() {
 }
 
 function step(now) {
-  if (!running) return;
+  if (!running || crashed) return;
   const dt = Math.min(0.05, (now - lastFrame) / 1000);
   lastFrame = now;
 
@@ -154,8 +213,16 @@ function step(now) {
   const targetVy = -liftTarget * 150 + 26; // px/s; negative = up
   plane.vy += (targetVy - plane.vy) * Math.min(1, dt * 3.2);
   plane.y += plane.vy * dt + (Math.random() - 0.5) * turbulence();
-  plane.y = Math.max(24, Math.min(H - 24, plane.y));
   plane.tilt = Math.max(-0.5, Math.min(0.5, plane.vy / 320));
+
+  // Crashes: hitting a gate post, the ceiling, or the ground ends the
+  // flight. A two-second grace period lets the signals settle first.
+  const settled = now - flightStart > 2000;
+  if (settled && hitsBounds(plane.y, PLANE_RADIUS, H)) {
+    plane.y = Math.max(PLANE_RADIUS, Math.min(H - PLANE_RADIUS, plane.y));
+    crash(plane.y <= PLANE_RADIUS ? "You flew into the ceiling." : "You glided into the ground.");
+    return;
+  }
 
   // Calm streak: slow breathing in the calm zone.
   if ((!manual || autopilot) && inCalmZone(signals.breathingRate)) calmSeconds += dt;
@@ -168,6 +235,10 @@ function step(now) {
   }
   for (const g of gates) {
     g.x -= speed * dt * 60;
+    if (settled && gateOverlapsPlane(plane.x, PLANE_HALF_WIDTH, g) && collidesWithGate(plane.y, PLANE_RADIUS, g)) {
+      crash("You clipped a gate post.");
+      return;
+    }
     if (!g.scored && g.x < plane.x) {
       g.scored = true;
       const through = Math.abs(plane.y - g.gapY) < g.gapH / 2;
@@ -217,14 +288,15 @@ function draw() {
   }
 
   // Breathing trace (last ~8 seconds) along the bottom.
-  if (chestHistory.length > 2) {
+  const trace = activeTrace();
+  if (trace.history.length > 2) {
     ctx.strokeStyle = hc ? "#000" : "#0f766e";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    const span = Math.max(1e-6, chestMax - chestMin);
-    chestHistory.forEach((v, i) => {
+    const span = Math.max(1e-6, trace.max - trace.min);
+    trace.history.forEach((v, i) => {
       const x = (i / 239) * W;
-      const y = H - 26 - ((v - chestMin) / span) * 46;
+      const y = H - 26 - ((v - trace.min) / span) * 46;
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
@@ -232,15 +304,15 @@ function draw() {
     ctx.fillStyle = hc ? "#000" : "#5b6b72";
     ctx.font = "12px Georgia, serif";
     ctx.textAlign = "right";
-    ctx.fillText("breathing waveform (SmartSpectra chest trace)", W - 12, H - 82);
+    ctx.fillText("breathing waveform (SmartSpectra)", W - 12, H - 82);
     ctx.textAlign = "left";
   }
 
-  // Paper plane.
+  // Paper plane (nose-down and greyed after a crash).
   ctx.save();
   ctx.translate(plane.x, plane.y);
   ctx.rotate(plane.tilt);
-  ctx.fillStyle = hc ? "#000" : "#16323f";
+  ctx.fillStyle = crashed ? "#8a8a8a" : hc ? "#000" : "#16323f";
   ctx.beginPath();
   ctx.moveTo(26, 0);
   ctx.lineTo(-20, -11);
@@ -309,14 +381,22 @@ async function startSession(useManual) {
         Object.assign(signals, JSON.parse(ev.data));
       } catch {}
     };
+    const video = $("source-video");
+    if (video && !$("source-figure").hidden) {
+      video.currentTime = 0;
+      video.play().catch(() => {});
+    }
   }
   requestAnimationFrame(step);
 }
 
 async function stopSession() {
   running = false;
+  crashed = false;
   if (eventSource) eventSource.close();
   eventSource = null;
+  const video = $("source-video");
+  if (video) video.pause();
   await fetch("/stop", { method: "POST" }).catch(() => {});
   $("game-wrap").hidden = true;
   $("consent").hidden = false;
@@ -328,6 +408,13 @@ $("consent-box").addEventListener("change", (e) => {
 $("start-btn").addEventListener("click", () => startSession(false));
 $("manual-btn").addEventListener("click", () => startSession(true));
 $("stop-btn").addEventListener("click", stopSession);
+$("again-btn").addEventListener("click", () => {
+  // The measurement session keeps running; only the flight restarts.
+  resetWorld();
+  autopilotStart = performance.now();
+  lastFrame = performance.now();
+  requestAnimationFrame(step);
+});
 $("contrast-toggle").addEventListener("change", (e) => {
   document.body.classList.toggle("high-contrast", e.target.checked);
 });
@@ -355,5 +442,13 @@ fetch("/health")
       replay: "This server is in replay mode: it replays a recorded SmartSpectra session so you can see the game respond to real signals without a camera or API key.",
     };
     $("mode-note").textContent = notes[h.mode] || "";
+    if (h.mode === "file") {
+      // Show the exact video the SDK is measuring, next to the game.
+      const figure = $("source-figure");
+      const video = $("source-video");
+      video.addEventListener("error", () => { figure.hidden = true; }, { once: true });
+      video.src = "/source-video";
+      figure.hidden = false;
+    }
   })
   .catch(() => {});

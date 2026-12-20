@@ -105,4 +105,25 @@ kbd { background: #eee7d8; border: 1px solid #cfc6ae; border-bottom-width: 2px; 
 .how { margin-top: 16px; }
 .how summary { cursor: pointer; font-weight: bold; }
 
+.crash-panel {
+  margin-top: 14px;
+  padding: 16px 18px;
+  border: 2px solid var(--amber);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.crash-panel h3 { margin: 0 0 6px; }
+.crash-panel p { margin: 0 0 12px; }
+
+.source-figure { margin: 16px 0 0; }
+.source-figure video {
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  display: block;
+  border-radius: 10px;
+  border: 1px solid #e3ddd0;
+}
+.source-figure figcaption { color: var(--muted); font-size: 0.92rem; margin-top: 8px; max-width: 44em; }
+
 footer { color: var(--muted); font-size: 0.92rem; padding-bottom: 36px; }

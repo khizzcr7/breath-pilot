@@ -31,3 +31,27 @@ test('calm zone and multiplier thresholds', () => {
   assert.equal(m.calmMultiplier(10), 2);
   assert.equal(m.calmMultiplier(25), 3);
 });
+
+test('gate collision: through the gap is safe, hitting a post crashes', () => {
+  const gate = { x: 180, gapY: 270, gapH: 150 };
+  assert.equal(m.gateOverlapsPlane(180, 20, gate), true);
+  assert.equal(m.gateOverlapsPlane(180, 20, { ...gate, x: 400 }), false);
+  assert.equal(m.collidesWithGate(270, 10, gate), false); // centred in gap
+  assert.equal(m.collidesWithGate(330, 10, gate), false); // inside gap, near edge
+  assert.equal(m.collidesWithGate(340, 10, gate), true); // wing clips the post
+  assert.equal(m.collidesWithGate(100, 10, gate), true); // into the top post
+  assert.equal(m.collidesWithGate(500, 10, gate), true); // into the bottom post
+});
+
+test('bounds collision: ceiling and ground crash, mid-air is safe', () => {
+  assert.equal(m.hitsBounds(270, 10, 540), false);
+  assert.equal(m.hitsBounds(10, 10, 540), true);
+  assert.equal(m.hitsBounds(530, 10, 540), true);
+  assert.equal(m.hitsBounds(11, 10, 540), false);
+});
+
+test('strongerTrace picks the trace with the larger observed range', () => {
+  assert.equal(m.strongerTrace(5, 2), 'upper');
+  assert.equal(m.strongerTrace(2, 5), 'lower');
+  assert.equal(m.strongerTrace(3, 3), 'upper');
+});

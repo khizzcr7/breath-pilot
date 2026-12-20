@@ -37,6 +37,15 @@
         <div class="hud-item"><span class="hud-label">Calm streak</span><span class="hud-value" id="hud-calm">0s</span></div>
       </div>
       <canvas id="game" width="960" height="540" aria-label="Breath Pilot game canvas. Your breathing raises and lowers the paper plane; fly through the gates."></canvas>
+      <div id="crash-panel" class="crash-panel" hidden>
+        <h3>Crashed</h3>
+        <p id="crash-detail"></p>
+        <button id="again-btn" type="button">Fly again</button>
+      </div>
+      <figure id="source-figure" class="source-figure" hidden>
+        <video id="source-video" muted loop playsinline preload="auto" aria-label="The video file the SmartSpectra SDK is measuring in file-playback mode"></video>
+        <figcaption>SDK input: this stock clip is being measured live by SmartSpectra through its custom-input API (file-playback mode, used for the demo recording). Live camera mode measures your webcam the same way.</figcaption>
+      </figure>
       <p id="sdk-status" class="sdk-status"></p>
       <div class="controls">
         <button id="stop-btn" type="button">Stop session</button>

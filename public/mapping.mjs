@@ -41,3 +41,27 @@ export function calmMultiplier(calmSeconds) {
   return 1;
 }
 
+/** True when the plane's body overlaps a gate post horizontally. */
+export function gateOverlapsPlane(planeX, planeHalfWidth, gate) {
+  return Math.abs(gate.x - planeX) < planeHalfWidth + 7; // post half-width is 7px
+}
+
+/** True when the plane hits a gate post instead of passing through the gap. */
+export function collidesWithGate(planeY, planeRadius, gate) {
+  return Math.abs(planeY - gate.gapY) > gate.gapH / 2 - planeRadius;
+}
+
+/** True when the plane touches the ceiling or the ground. */
+export function hitsBounds(planeY, planeRadius, height) {
+  return planeY - planeRadius <= 0 || planeY + planeRadius >= height;
+}
+
+/**
+ * Pick the breathing trace the SDK is tracking more strongly (larger
+ * observed range), so lift works whether the camera sees the chest
+ * (upper trace) or the abdomen (lower trace) better.
+ */
+export function strongerTrace(upperRange, lowerRange) {
+  return lowerRange > upperRange ? "lower" : "upper";
+}
+
