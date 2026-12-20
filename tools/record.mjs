@@ -21,6 +21,11 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
 const vi = args.indexOf('--video');
 const VIDEO = vi >= 0 ? args[vi + 1] : join(ROOT, 'assets', 'demo-face.mp4');
+// --loop N repeats the clip N extra times inside ffmpeg (no re-encode,
+// so measurement quality matches the original file) for sessions long
+// enough to capture slower metrics such as HRV.
+const li = args.indexOf('--loop');
+const LOOP = li >= 0 ? Number(args[li + 1]) : 0;
 const OUT = join(ROOT, 'recordings', 'demo-session.json');
 
 const apiKey = process.env.SMARTSPECTRA_API_KEY;
@@ -121,6 +126,7 @@ const frameBytes = WIDTH * HEIGHT * 3;
 const crop = process.env.BP_CROP ? `crop=${process.env.BP_CROP},` : '';
 const ff = spawn('ffmpeg', [
   '-re',
+  ...(LOOP > 0 ? ['-stream_loop', String(LOOP)] : []),
   '-i', VIDEO,
   '-vf', `${crop}fps=${FPS},scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,pad=${WIDTH}:${HEIGHT}:(ow-iw)/2:(oh-ih)/2`,
   '-f', 'rawvideo',
@@ -152,7 +158,7 @@ ff.on('error', (err) => {
 
 await new Promise((resolve) => ff.on('close', resolve));
 // Give the SDK a moment to flush final metrics.
-await new Promise((r) => setTimeout(r, 3000));
+await new Promise((r) => setTimeout(r, 6000));
 await sdk.stopAsync();
 await sdk.destroy();
 
