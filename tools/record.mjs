@@ -35,13 +35,15 @@ const {
   PixelFormat,
   breathingMetrics,
   cardioMetrics,
-  faceMetrics,
   decodeMetrics,
 } = await import('@smartspectra/node-sdk');
 
 const sdk = new SmartSpectraSDK({
   apiKey,
-  requestedMetrics: [...breathingMetrics, ...cardioMetrics, ...faceMetrics],
+  // Breathing + cardio only: the game uses no face metrics, and the
+  // expressions model needs a Vulkan GPU path that headless machines
+  // may not have.
+  requestedMetrics: [...breathingMetrics, ...cardioMetrics],
   enableTelemetry: false,
 });
 
