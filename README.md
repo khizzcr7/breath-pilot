@@ -55,8 +55,9 @@ Presage signal.
   Start press, and stops immediately on Stop.
 - All measurement happens on-device inside the SmartSpectra SDK. Video
   frames are processed in memory and discarded. This app stores no
-  video and no vitals, and sends nothing to any third party. The only
-  network call the SDK makes is its API-key authentication check.
+  video and no vitals, and sends nothing to any third party. The
+  SDK's only network activity is its API-key authentication and
+  usage metering.
 - SDK telemetry is disabled (`enableTelemetry: false`).
 - The API key stays on the server (environment variable); it is never
   sent to the browser.
