@@ -46,12 +46,15 @@ jobs:
           fi
           ffprobe -v error -show_entries stream=width,height,r_frame_rate,duration -of default=noprint_wrappers=1 assets/demo-face.mp4
 
+      - name: Loop clip so the recording runs long enough to capture HRV
+        run: ffmpeg -y -stream_loop 2 -i assets/demo-face.mp4 -c:v libx264 -pix_fmt yuv420p -an assets/demo-face-loop.mp4
+
       - name: Record SmartSpectra session from clip
         env:
           SMARTSPECTRA_API_KEY: ${{ secrets.SMARTSPECTRA_API_KEY }}
           BP_CROP: ${{ inputs.crop }}
         run: |
-          npm run record
+          node tools/record.mjs --video assets/demo-face-loop.mp4
           node -e "const d=require('./recordings/demo-session.json'); console.log(JSON.stringify(d.stats,null,2)); if(!d.samples.length){console.error('No samples recorded');process.exit(1)}"
 
       - name: Upload recorded session
