@@ -16,7 +16,7 @@ wants a two-minute breathing reset that feels like play.
 
 | SmartSpectra signal | Game effect |
 | --- | --- |
-| Breathing waveform (chest trace) | Plane lift: inhale rises, exhale sinks |
+| Breathing waveform (upper/lower trace) | Plane lift: inhale rises, exhale sinks (baseline-centred, drift removed) |
 | Breathing rate | Calm zone (4.5–8.5 breaths/min) builds a streak that multiplies gate points 2x, then 3x |
 | Pulse rate | Wind speed: faster pulse, faster flight |
 | HRV (RMSSD) | Steadiness: low HRV adds turbulence, high HRV smooths the ride |
@@ -71,9 +71,24 @@ Presage signal.
 - `tools/record.mjs` — records a metrics session from a video file
 - `recordings/` — recorded sessions for replay mode
 
+## Demo recording
+
+Demo video: https://khizzcr7.github.io/breath-pilot/demo.mp4
+
+The demo was recorded by the `record-demo` GitHub Actions workflow in
+this repo: the SmartSpectra SDK measured a Pexels stock clip
+("Peaceful Outdoor Yoga Session by a Serene Lake",
+https://www.pexels.com/video/4917476/, Pexels License) live through
+its custom-input API — the same on-device measurement path as live
+camera input. The clip is cropped to a head-and-chest framing
+(`crop=900:640:600:0`) and looped so the recorded session runs long
+enough to capture HRV. The pulse, breathing and HRV values in the
+video are real SDK measurements of the person in the clip; the
+recorded session is `recordings/demo-session.json` (replay it with
+`npm run start:replay`). The recording runs on a hosted CI runner
+because the SDK ships its own root certificates with no custom-CA
+setting, so it cannot authenticate through a TLS-inspecting proxy.
+
 ## Licence
 
-MIT. The demo recording was measured from a Pexels stock clip
-("Woman looking at camera", https://www.pexels.com/video/woman-looking-at-camera-8462022/,
-Pexels License) played through the SDK's custom-input API. Download it
-to `assets/demo-face.mp4` to reproduce the recording.
+MIT. Demo clip: Pexels 4917476 (Pexels License), as described above.

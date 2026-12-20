@@ -15,6 +15,26 @@ export function liftFromChest(value, min, max) {
   return (clamp((value - min) / range, 0, 1) - 0.5) * 2;
 }
 
+/**
+ * Lift from a breathing trace relative to its rolling baseline.
+ * The raw SmartSpectra traces drift (their zero point wanders), so
+ * lift is measured against a slow baseline (drift removal) and
+ * scaled by the typical swing size. `amplitude` is the mean absolute
+ * deviation from the baseline; for a sine wave that is ~0.64 of the
+ * peak, so dividing by amplitude * 1.4 puts a full inhale near +1.
+ */
+export function liftFromBaseline(value, baseline, amplitude) {
+  if (value === null || value === undefined) return 0;
+  const denom = Math.max(amplitude * 1.4, 1e-6);
+  return clamp((value - baseline) / denom, -1, 1);
+}
+
+/** Signal confidence as a whole percent (SDK builds report 0-1 or 0-100). */
+export function confidencePercent(confidence) {
+  if (confidence === null || confidence === undefined) return null;
+  return Math.round(confidence > 1 ? confidence : confidence * 100);
+}
+
 /** Wind speed multiplier from pulse rate: 45bpm -> 0.75x, 110bpm -> 1.45x. */
 export function windFromPulse(pulseRate) {
   if (!pulseRate) return 1;
