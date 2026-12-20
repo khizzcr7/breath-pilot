@@ -1,0 +1,85 @@
+name: Record SmartSpectra demo session
+
+# Records a genuine SmartSpectra SDK session (file-playback mode over
+# the Pexels demo clip) and captures the demo video. Runs on a hosted
+# runner because the SDK authenticates against Presage over HTTPS and
+# ships its own root certificates, which cannot verify through a
+# TLS-inspecting proxy; a hosted runner has a normal network path.
+on:
+  workflow_dispatch:
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download demo clip (Pexels, release asset)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download record-assets-v1 -p demo-face.mp4 -D assets
+
+      - name: Record SmartSpectra session from clip
+        env:
+          SMARTSPECTRA_API_KEY: ${{ secrets.SMARTSPECTRA_API_KEY }}
+        run: |
+          npm run record
+          node -e "const d=require('./recordings/demo-session.json'); console.log(JSON.stringify(d.stats,null,2)); if(!d.samples.length){console.error('No samples recorded');process.exit(1)}"
+
+      - name: Upload recorded session
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-session
+          path: recordings/demo-session.json
+
+      - name: Install headless Chrome for capture
+        working-directory: tools/shots
+        run: |
+          npm ci
+          npx @puppeteer/browsers install chrome-headless-shell@stable --path ./browsers
+          echo "CHROME_EXE=$(find ./browsers -name chrome-headless-shell -type f | head -1 | xargs realpath)" >> "$GITHUB_ENV"
+
+      - name: Start Breath Pilot server (file mode, live SDK)
+        env:
+          SMARTSPECTRA_API_KEY: ${{ secrets.SMARTSPECTRA_API_KEY }}
+        run: |
+          nohup node server.mjs --mode file > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -s http://127.0.0.1:4173/health && break
+            sleep 1
+          done
+          curl -s http://127.0.0.1:4173/health
+
+      - name: Capture demo video (live SDK session)
+        working-directory: tools/shots
+        run: node capture-demo.mjs
+
+      - name: Build demo mp4
+        run: |
+          ffmpeg -y -f concat -safe 0 -i /tmp/bp-frames/concat.txt -vf "fps=30,scale=1280:1100" -c:v libx264 -pix_fmt yuv420p -crf 23 -movflags +faststart demo.mp4
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 demo.mp4
+
+      - name: Upload demo video and screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-video
+          path: |
+            demo.mp4
+            /tmp/bp-consent.png
+            /tmp/bp-gameplay.png
+
+      - name: Upload server log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-log
+          path: server.log
